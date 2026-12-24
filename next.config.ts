@@ -12,6 +12,7 @@ const nextConfig: NextConfig = {
       },
     },
   },
+  allowedDevOrigins: ["192.168.178.61", "*.trycloudflare.com"],
 };
 
 export default nextConfig;
