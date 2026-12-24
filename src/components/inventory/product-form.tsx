@@ -6,6 +6,7 @@ import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import BarcodeScanner from '@/components/scanner/barcode-scanner'
 import CategorySelect from '@/components/inventory/category-select'
+import DateWheelPicker from '@/components/ui/date-wheel-picker'
 import { deleteCategoryIfUnused } from '@/lib/categories'
 
 export default function ProductForm({
@@ -474,12 +475,15 @@ export default function ProductForm({
                 Ablaufdatum *
               </label>
 
-              <input
-                type="date"
-                required
+              <DateWheelPicker
                 value={expiresOn}
-                onChange={e => setExpiresOn(e.target.value)}
-                className="w-full rounded-lg border p-3"
+                onChange={setExpiresOn}
+                onClear={() => {
+                  setExpiresOn('')
+                  setExpiryType('none')
+                }}
+                clearLabel={expiryType === 'best_before' ? 'MHD entfernen' : 'Verbrauchsdatum entfernen'}
+                required
               />
             </div>
           )}
@@ -490,24 +494,27 @@ export default function ProductForm({
               Öffnungsdatum (optional)
             </h2>
 
-            <input
-              type="date"
+            <DateWheelPicker
               value={openedAt}
-              onChange={e => setOpenedAt(e.target.value)}
-              className="mt-3 w-full rounded-lg border p-3"
+              onChange={setOpenedAt}
+              onClear={() => {
+                setOpenedAt('')
+                setOpenedConsumeBy('')
+              }}
+              clearLabel="Öffnungsdatum entfernen"
             />
 
             <label className="mb-2 mt-4 block text-sm font-medium">
               Nach dem Öffnen verbrauchen bis
             </label>
 
-            <input
-              type="date"
-              min={openedAt || undefined}
+            <DateWheelPicker
               value={openedConsumeBy}
-              onChange={e => setOpenedConsumeBy(e.target.value)}
+              onChange={setOpenedConsumeBy}
+              min={openedAt || undefined}
               disabled={!openedAt}
-              className="w-full rounded-lg border p-3 disabled:bg-gray-100"
+              onClear={() => setOpenedConsumeBy('')}
+              clearLabel="Verbrauchsdatum entfernen"
             />
           </div>
 

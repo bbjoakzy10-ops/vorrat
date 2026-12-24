@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import CategorySelect from '@/components/inventory/category-select'
+import DateWheelPicker from '@/components/ui/date-wheel-picker'
 import { deleteCategoryIfUnused } from '@/lib/categories'
 import {
   Package, X, Trash2, Save, Pencil,
@@ -662,36 +663,50 @@ export default function InventoryList({
                 </select>
 
                 {form.expiryType !== 'none' && (
-                  <input
-                    type="date"
-                    required
-                    className={`${fieldClass} mt-4`}
+                  <DateWheelPicker
                     value={form.expiresOn}
-                    onChange={e => setForm({ ...form, expiresOn: e.target.value })}
+                    onChange={value => setForm({ ...form, expiresOn: value })}
+                    onClear={() => setForm(previous => ({
+                      ...previous,
+                      expiryType: 'none',
+                      expiresOn: '',
+                    }))}
+                    clearLabel={form.expiryType === 'best_before' ? 'MHD entfernen' : 'Verbrauchsdatum entfernen'}
+                    required
                   />
                 )}
 
                 <label className="mb-2 mt-4 block text-sm font-medium">Geöffnet am</label>
-                <input
-                  type="date"
-                  className={fieldClass}
+                <DateWheelPicker
                   value={form.openedAt}
-                  onChange={e => setForm({ ...form, openedAt: e.target.value })}
+                  onChange={value => setForm(previous => ({
+                    ...previous,
+                    openedAt: value,
+                  }))}
+                  onClear={() => setForm(previous => ({
+                    ...previous,
+                    openedAt: '',
+                    openedConsumeBy: '',
+                  }))}
+                  clearLabel="Öffnungsdatum entfernen"
                 />
 
                 <label className="mb-2 mt-4 block text-sm font-medium">
                   Nach dem Öffnen verbrauchen bis
                 </label>
-                <input
-                  type="date"
+                <DateWheelPicker
+                  value={form.openedConsumeBy}
+                  onChange={value => setForm({
+                    ...form,
+                    openedConsumeBy: value,
+                  })}
                   min={form.openedAt || undefined}
                   disabled={!form.openedAt}
-                  className={fieldClass}
-                  value={form.openedConsumeBy}
-                  onChange={e => setForm({
-                    ...form,
-                    openedConsumeBy: e.target.value,
-                  })}
+                  onClear={() => setForm(previous => ({
+                    ...previous,
+                    openedConsumeBy: '',
+                  }))}
+                  clearLabel="Verbrauchsdatum entfernen"
                 />
               </div>
 

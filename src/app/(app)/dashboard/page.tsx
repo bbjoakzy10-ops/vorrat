@@ -6,17 +6,22 @@ import {
   Refrigerator,
   Snowflake,
   Archive,
+  GlassWater,
+  Pill,
   ChevronRight,
 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { getActiveHousehold } from '@/lib/households/active-household'
 import CreateHouseholdForm from '@/components/households/create-household-form'
 import HouseholdInviteManager from '@/components/households/household-invite-manager'
+import PushNotificationSetup from '@/components/notifications/push-notification-setup'
 
 const icons = {
   refrigerator: Refrigerator,
   snowflake: Snowflake,
   archive: Archive,
+  'glass-water': GlassWater,
+  pill: Pill,
 }
 
 async function DashboardContent() {
@@ -66,8 +71,7 @@ async function DashboardContent() {
         </header>
 
         <section className="mt-12">
-          <p className="text-sm text-gray-500">Willkommen zuhause!</p>
-          <h2 className="mt-1 text-3xl font-bold text-[#294735]">Dein Vorrat.</h2>
+          <h2 className="text-3xl font-bold text-[#294735]">Dein Vorrat.</h2>
           <p className="mt-2 text-gray-500">Haushalt: {household.name}</p>
         </section>
 
@@ -80,6 +84,8 @@ async function DashboardContent() {
             Du bist Mitglied dieses Haushalts. Einladungslinks können vom Haushaltsinhaber erstellt werden.
           </p>
         )}
+
+        <PushNotificationSetup />
 
         <section className="mt-10">
           <div className="mb-5 flex items-center justify-between">

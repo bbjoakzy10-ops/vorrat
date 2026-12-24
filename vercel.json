@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "daily-expiry-reminders": {
+      "schedule": "30 7 * * *",
+      "timezone": "Europe/Berlin",
+      "path": "/api/cron/expiry-reminders",
+      "requestMethod": "GET"
+    }
+  }
+}
