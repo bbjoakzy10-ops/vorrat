@@ -8,7 +8,7 @@ import DateWheelPicker from '@/components/ui/date-wheel-picker'
 import { deleteCategoryIfUnused } from '@/lib/categories'
 import {
   Package, X, Trash2, Save, Pencil,
-  Search, SlidersHorizontal
+  Search, SlidersHorizontal, CalendarClock, ChevronRight
 } from 'lucide-react'
 
 type Product = {
@@ -45,6 +45,18 @@ type Category = {
   name: string
 }
 
+const EXPIRY_FILTERS = [
+  { value: 'all', label: 'Alle Ablaufdaten' },
+  { value: 'overdue', label: 'Überfällig' },
+  { value: 'today', label: 'Heute' },
+  { value: 'tomorrow', label: 'Morgen' },
+  { value: 'day-2-7', label: 'In 2–7 Tagen' },
+  { value: 'later', label: 'Alles in Ordnung' },
+  { value: 'none', label: 'Kein Ablaufdatum' },
+] as const
+
+type ExpiryFilter = (typeof EXPIRY_FILTERS)[number]['value']
+
 function localDate(date = new Date()) {
   const year = date.getFullYear()
   const month = String(date.getMonth() + 1).padStart(2, '0')
@@ -52,23 +64,46 @@ function localDate(date = new Date()) {
   return `${year}-${month}-${day}`
 }
 
+function getRelevantExpiryDate(batch: Batch) {
+  return [batch.expires_on, batch.opened_consume_by]
+    .filter((date): date is string => Boolean(date))
+    .sort()[0] || null
+}
+
+function getDaysUntilDate(date: string) {
+  const [year, month, day] = date.split('-').map(Number)
+  const [todayYear, todayMonth, todayDay] = localDate().split('-').map(Number)
+  const targetUtc = Date.UTC(year, month - 1, day)
+  const todayUtc = Date.UTC(todayYear, todayMonth - 1, todayDay)
+  return Math.round((targetUtc - todayUtc) / 86400000)
+}
+
+function matchesExpiryFilter(batch: Batch, filter: ExpiryFilter) {
+  if (filter === 'all') return true
+
+  const relevantDate = getRelevantExpiryDate(batch)
+  if (!relevantDate) return filter === 'none'
+  if (filter === 'none') return false
+
+  const daysUntil = getDaysUntilDate(relevantDate)
+
+  if (filter === 'overdue') return daysUntil < 0
+  if (filter === 'today') return daysUntil === 0
+  if (filter === 'tomorrow') return daysUntil === 1
+  if (filter === 'day-2-7') return daysUntil >= 2 && daysUntil <= 7
+  if (filter === 'later') return daysUntil >= 8
+
+  return false
+}
+
 function getExpiryStatus(batch: Batch) {
-  const today = localDate()
+  const expiry = getRelevantExpiryDate(batch)
 
-  const dates = [
-    batch.expires_on,
-    batch.opened_consume_by,
-  ].filter((date): date is string => Boolean(date))
-
-  if (!dates.length) {
+  if (!expiry) {
     return { label: 'Kein Ablaufdatum', color: 'text-gray-500' }
   }
 
-  const expiry = dates.sort()[0]
-  const diff = Math.round(
-    (new Date(`${expiry}T00:00:00`).getTime() -
-      new Date(`${today}T00:00:00`).getTime()) / 86400000
-  )
+  const diff = getDaysUntilDate(expiry)
 
   if (diff < 0) return { label: 'Überfällig', color: 'text-red-700' }
   if (diff === 0) return { label: 'Heute', color: 'text-red-700' }
@@ -100,7 +135,7 @@ export default function InventoryList({
   const [search, setSearch] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('')
   const [locationFilter, setLocationFilter] = useState('')
-  const [expiryFilter, setExpiryFilter] = useState('all')
+  const [expiryFilter, setExpiryFilter] = useState<ExpiryFilter>('all')
   const [showFilters, setShowFilters] = useState(false)
 
   const [form, setForm] = useState({
@@ -150,28 +185,36 @@ export default function InventoryList({
       const matchesLocation =
         !locationFilter || item.location_id === locationFilter
 
-      const status = getExpiryStatus(item)
-      const expiry = item.expires_on
-      const today = localDate()
-
-      const openedExpiry = item.opened_consume_by
-      const relevantDate = [expiry, openedExpiry]
-        .filter((value): value is string => Boolean(value))
-        .sort()[0]
-
-      const matchesExpiry =
-        expiryFilter === 'all' ||
-        (expiryFilter === 'overdue' && relevantDate && relevantDate < today) ||
-        (expiryFilter === 'today' && relevantDate === today) ||
-        (expiryFilter === 'soon' && relevantDate && relevantDate > today &&
-          (new Date(`${relevantDate}T00:00:00`).getTime() -
-            new Date(`${today}T00:00:00`).getTime()) <= 7 * 86400000) ||
-        (expiryFilter === 'none' && !relevantDate)
+      const matchesExpiry = matchesExpiryFilter(item, expiryFilter)
 
       return matchesSearch && matchesCategory &&
-        matchesLocation && matchesExpiry && status
+        matchesLocation && matchesExpiry
     })
   }, [initialItems, search, categoryFilter, locationFilter, expiryFilter, selectedCategory])
+
+  // When the combined 2–7 day filter is active, keep each day in its own
+  // section and always show the soonest dates first.
+  const groupedItems = useMemo(() => {
+    if (expiryFilter !== 'day-2-7') {
+      return [{ label: null as string | null, items: filteredItems }]
+    }
+
+    return Array.from({ length: 6 }, (_, index) => {
+      const days = index + 2
+      const items = filteredItems
+        .filter(item => {
+          const date = getRelevantExpiryDate(item)
+          return date !== null && getDaysUntilDate(date) === days
+        })
+        .sort((a, b) => {
+          const dateA = getRelevantExpiryDate(a) || ''
+          const dateB = getRelevantExpiryDate(b) || ''
+          return dateA.localeCompare(dateB) || a.product.name.localeCompare(b.product.name, 'de')
+        })
+
+      return { label: `In ${days} Tagen`, items }
+    }).filter(group => group.items.length > 0)
+  }, [expiryFilter, filteredItems])
 
   function openProduct(item: Batch) {
     setSelected(item)
@@ -387,8 +430,33 @@ export default function InventoryList({
           </button>
         </div>
 
+        <button
+          type="button"
+          onClick={() => {
+            const currentIndex = EXPIRY_FILTERS.findIndex(
+              filter => filter.value === expiryFilter
+            )
+            const nextFilter = EXPIRY_FILTERS[
+              (currentIndex + 1) % EXPIRY_FILTERS.length
+            ]
+            setExpiryFilter(nextFilter.value)
+          }}
+          aria-label={`Ablauffilter: ${EXPIRY_FILTERS.find(filter => filter.value === expiryFilter)?.label}. Zum nächsten Status wechseln.`}
+          className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-sm transition-colors ${
+            expiryFilter === 'all'
+              ? 'border-[#E1E4DA] bg-white text-[#526052] hover:border-[#9BAA94]'
+              : 'border-[#A8B69F] bg-[#EDF1E9] text-[#294735]'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <CalendarClock size={17} />
+            <span className="font-medium">Ablauf: {EXPIRY_FILTERS.find(filter => filter.value === expiryFilter)?.label}</span>
+          </span>
+          <span className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-[#71806F]">Weiter <ChevronRight size={15} /></span>
+        </button>
+
         {showFilters && (
-          <div className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-3">
+          <div className="grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2">
             <select
               value={categoryFilter}
               onChange={e => setCategoryFilter(e.target.value)}
@@ -415,18 +483,6 @@ export default function InventoryList({
               ))}
             </select>
 
-            <select
-              value={expiryFilter}
-              onChange={e => setExpiryFilter(e.target.value)}
-              className={fieldClass}
-            >
-              <option value="all">Alle Ablaufdaten</option>
-              <option value="overdue">Überfällig</option>
-              <option value="today">Läuft heute ab</option>
-              <option value="soon">Innerhalb 7 Tagen</option>
-              <option value="none">Ohne Ablaufdatum</option>
-            </select>
-
             <button
               type="button"
               onClick={() => {
@@ -435,7 +491,7 @@ export default function InventoryList({
                 setExpiryFilter('all')
                 setSearch('')
               }}
-              className="text-sm text-green-800 sm:col-span-3"
+              className="text-sm text-green-800 sm:col-span-2"
             >
               Filter zurücksetzen
             </button>
@@ -460,60 +516,76 @@ export default function InventoryList({
             </p>
           </div>
         ) : (
-          filteredItems.map(item => {
-            const status = getExpiryStatus(item)
-            const location = locations.find(
-              l => l.id === item.location_id
-            )
+          groupedItems.map(group => (
+            <section key={group.label || 'all-expiry-items'} className="space-y-3">
+              {group.label && (
+                <div className="flex items-center gap-3 px-1 pt-3 first:pt-0">
+                  <h3 className="text-sm font-semibold tracking-wide text-[#526052]">
+                    {group.label}
+                  </h3>
+                  <div className="h-px flex-1 bg-[#E1E4DA]" />
+                  <span className="text-xs tabular-nums text-[#879084]">
+                    {group.items.length}
+                  </span>
+                </div>
+              )}
 
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => openProduct(item)}
-                className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#E6E7DF] bg-white p-5 text-left transition hover:border-[#315B43] hover:shadow-sm"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  {item.product.image_url ? (
-                    <img
-                      src={item.product.image_url}
-                      alt=""
-                      className="h-14 w-14 rounded-lg bg-white object-contain"
-                    />
-                  ) : (
-                    <div className="rounded-lg bg-[#EDF1E9] p-3 text-[#315B43]">
-                      <Package size={24}/>
+              {group.items.map(item => {
+                const status = getExpiryStatus(item)
+                const location = locations.find(
+                  l => l.id === item.location_id
+                )
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => openProduct(item)}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl border border-[#E6E7DF] bg-white p-5 text-left transition hover:border-[#315B43] hover:shadow-sm"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      {item.product.image_url ? (
+                        <img
+                          src={item.product.image_url}
+                          alt=""
+                          className="h-14 w-14 rounded-lg bg-white object-contain"
+                        />
+                      ) : (
+                        <div className="rounded-lg bg-[#EDF1E9] p-3 text-[#315B43]">
+                          <Package size={24}/>
+                        </div>
+                      )}
+
+                      <div className="min-w-0">
+                        <h3 className="truncate font-semibold text-[#294735]">
+                          {item.product.name}
+                        </h3>
+                        <p className="text-sm text-gray-500">
+                          {item.product.brand || ''}
+                        </p>
+                        <p className="mt-1 text-xs text-gray-500">
+                          {location?.name || ''}
+                          {item.product.category
+                            ? ` · ${item.product.category}`
+                            : ''}
+                        </p>
+                        <p className={`mt-1 text-xs font-medium ${status.color}`}>
+                          {status.label}
+                        </p>
+                      </div>
                     </div>
-                  )}
 
-                  <div className="min-w-0">
-                    <h3 className="truncate font-semibold text-[#294735]">
-                      {item.product.name}
-                    </h3>
-                    <p className="text-sm text-gray-500">
-                      {item.product.brand || ''}
-                    </p>
-                    <p className="mt-1 text-xs text-gray-500">
-                      {location?.name || ''}
-                      {item.product.category
-                        ? ` · ${item.product.category}`
-                        : ''}
-                    </p>
-                    <p className={`mt-1 text-xs font-medium ${status.color}`}>
-                      {status.label}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="shrink-0 text-right">
-                  <p className="font-semibold text-[#294735]">
-                    {item.quantity} {item.quantity_unit}
-                  </p>
-                  <Pencil size={15} className="ml-auto mt-2 text-gray-400"/>
-                </div>
-              </button>
-            )
-          })
+                    <div className="shrink-0 text-right">
+                      <p className="font-semibold text-[#294735]">
+                        {item.quantity} {item.quantity_unit}
+                      </p>
+                      <Pencil size={15} className="ml-auto mt-2 text-gray-400"/>
+                    </div>
+                  </button>
+                )
+              })}
+            </section>
+          ))
         )}
       </div>
 
